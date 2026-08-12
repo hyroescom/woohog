@@ -71,6 +71,7 @@ class APHA_Frontend_Events {
 				'funnelSessionId'   => $this->get_funnel_session_id(),
 				'funnelKey'         => $this->get_funnel_key(),
 				'sourceHost'        => wp_parse_url( home_url(), PHP_URL_HOST ),
+				'isLoggedIn'        => is_user_logged_in() ? '1' : '0',
 			)
 		);
 	}

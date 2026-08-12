@@ -152,6 +152,20 @@
 			props.name = name;
 		}
 
+		/*
+		 * Logged-in visitors were already identified as wp_XX on page load. Calling
+		 * identify() again with the email asks PostHog to merge an ID that is itself
+		 * already identified — merge restrictions reject that, and the person splits
+		 * silently: the browser moves to the email while server events stay on wp_XX.
+		 * Set the properties on the existing person instead.
+		 */
+		if (window.aphaConfig && window.aphaConfig.isLoggedIn === '1') {
+			if (typeof window.posthog.setPersonProperties === 'function') {
+				window.posthog.setPersonProperties(props);
+			}
+			return;
+		}
+
 		window.posthog.identify(email, props);
 	}
 
@@ -515,44 +529,6 @@
 	}
 
 	/**
-	 * Extract product info from an add-to-cart button on archive pages.
-	 *
-	 * @param {jQuery} $button The add-to-cart button jQuery element.
-	 * @return {Object} Product properties extracted from DOM.
-	 */
-	function getProductInfoFromButton($button) {
-		var props = {};
-		var productId = $button.data('product_id') || $button.val();
-
-		if (productId) {
-			props.product_id = parseInt(productId, 10);
-		}
-
-		props.quantity = parseInt($button.data('quantity'), 10) || 1;
-
-		// Try to find the product wrapper and extract available data.
-		var $productEl = $button.closest('.product');
-
-		if ($productEl.length) {
-			var $title = $productEl.find('.woocommerce-loop-product__title, .product_title');
-			if ($title.length) {
-				props.name = $title.text().trim();
-			}
-
-			var $price = $productEl.find('.price ins .woocommerce-Price-amount, .price > .woocommerce-Price-amount');
-			if ($price.length) {
-				var priceText = $price.first().text().replace(/[^0-9.,]/g, '').replace(',', '.');
-				var parsedPrice = parseFloat(priceText);
-				if (!isNaN(parsedPrice)) {
-					props.price = parsedPrice;
-				}
-			}
-		}
-
-		return props;
-	}
-
-	/**
 	 * Initialize event tracking once dependencies are available.
 	 *
 	 * @param {Object} dataLayer The aphaDataLayer object.
@@ -712,36 +688,12 @@
 			});
 		}
 
-		// --- Product Added (Classic WooCommerce) ---
+		// Product Added has no client-side handler: it is captured server-side on
+		// the woocommerce_add_to_cart hook, which sees every add — AJAX and
+		// form-posted alike. Capturing it here too would double-count AJAX adds.
+
+		// --- Coupons (Classic WooCommerce) ---
 		if (window.jQuery) {
-			jQuery(document.body).on('added_to_cart', function (e, fragments, cartHash, $button) {
-				var props = {
-					cart_id: getCartId()
-				};
-
-				// On single product pages, use the data layer for product info.
-				if (pageType === 'product' && dataLayer.product) {
-					props.product_id = dataLayer.product.product_id;
-					props.sku = dataLayer.product.sku;
-					props.name = dataLayer.product.name;
-					props.price = dataLayer.product.price;
-
-					// Get quantity from the quantity input on the page.
-					var $qty = jQuery('input[name="quantity"]');
-					props.quantity = $qty.length ? parseInt($qty.val(), 10) || 1 : 1;
-				} else if ($button && $button.length) {
-					// On archive pages, extract from the button's data attributes.
-					var buttonProps = getProductInfoFromButton($button);
-					for (var key in buttonProps) {
-						if (buttonProps.hasOwnProperty(key)) {
-							props[key] = buttonProps[key];
-						}
-					}
-				}
-
-				capture('Product Added', props);
-			});
-
 			// --- Coupon Applied ---
 			jQuery(document.body).on('applied_coupon', function (e, couponCode) {
 				capture('Coupon Applied', {
@@ -758,31 +710,6 @@
 				});
 			});
 		}
-
-		// --- Product Added (Block-based Cart) ---
-		document.body.addEventListener('wc-blocks_added_to_cart', function (e) {
-			var props = {
-				cart_id: getCartId()
-			};
-
-			if (e.detail) {
-				if (e.detail.productId) {
-					props.product_id = e.detail.productId;
-				}
-				if (e.detail.quantity) {
-					props.quantity = e.detail.quantity;
-				}
-			}
-
-			// Enrich from data layer on single product pages.
-			if (pageType === 'product' && dataLayer.product) {
-				props.name = dataLayer.product.name;
-				props.sku = dataLayer.product.sku;
-				props.price = dataLayer.product.price;
-			}
-
-			capture('Product Added', props);
-		});
 
 		// --- Product Removed (Classic WooCommerce) ---
 		if (window.jQuery) {

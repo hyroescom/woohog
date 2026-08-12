@@ -75,6 +75,23 @@ class APHA_PostHog_API {
 			return false;
 		}
 
+		/**
+		 * Filters properties attached to every server-side event.
+		 *
+		 * The browser has posthog.register() for super properties; server-side events
+		 * have no equivalent, so anything set in the browser — an A/B variant, a
+		 * segment, a consent flag — never reaches Order Completed. This is the single
+		 * choke point for every server-side capture.
+		 *
+		 * @since 1.6.0
+		 *
+		 * @param array  $properties  Event properties.
+		 * @param string $event       Event name.
+		 * @param string $distinct_id Distinct ID the event is attributed to.
+		 */
+		$properties = (array) apply_filters( 'apha_event_properties', $properties, $event, $distinct_id );
+
+		// Reserved keys are merged last so a filter cannot spoof $lib or the distinct ID.
 		$properties = array_merge(
 			$properties,
 			array(

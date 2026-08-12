@@ -4,7 +4,7 @@ Tags: posthog, woocommerce, analytics, attribution, ecommerce
 Requires at least: 5.8
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.5.3
+Stable tag: 1.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -23,14 +23,16 @@ Most WooCommerce analytics plugins give you pageviews and basic events. AG Data 
 **Server-Side Event Tracking**
 
 * Order Completed, Order Refunded, Order Status Changed
+* Product Added — tracked on the server, so it covers every add-to-cart: AJAX buttons on archives, single product pages that post their form, and variable, bundled or optioned products
 * Deduplication prevents double-counting
 * Blocking API calls ensure delivery before marking as tracked
 * Works with all payment gateways and checkout flows
+* `apha_event_properties` filter attaches your own properties to every server-side event
 
 **Frontend Event Tracking**
 
 * Product Viewed, Product List Viewed, Products Searched
-* Product Added / Removed (classic and block-based carts)
+* Product Removed (classic and block-based carts)
 * Cart Viewed, Checkout Started
 * Product Clicked, Coupon Applied / Removed, Payment Info Entered
 * Works without jQuery — block themes fully supported
@@ -134,6 +136,12 @@ Terms of Service: https://posthog.com/terms
 Privacy Policy: https://posthog.com/privacy
 
 == Changelog ==
+
+= 1.6.0 =
+* Fix: Product Added is now tracked server-side on the woocommerce_add_to_cart hook. The previous JavaScript handlers only fired for AJAX add-to-cart buttons, so single product pages that post their form — every variable, bundled, composite or optioned product — were never tracked at all.
+* Behavior change: Product Added moves from the browser to the server. Both JavaScript handlers were removed to avoid double-counting AJAX adds. The event now carries full product properties (sku, price, category, brand, variant) and $lib = ag-data-for-posthog. Anything filtering Product Added by client-side-only properties should be updated.
+* Fix: Logged-in visitors no longer split into two persons at checkout. The browser had been calling posthog.identify(email) from an already-identified wp_XX ID, which PostHog's merge restrictions reject — the browser moved to the email while server events stayed on wp_XX. Person properties are now set on the existing person instead.
+* New: apha_event_properties filter attaches properties to every server-side event, the server-side counterpart to posthog.register(). Reserved keys are applied after the filter.
 
 = 1.5.3 =
 * Fix: Adds app_source=wordpress to server-side Order Completed attribution

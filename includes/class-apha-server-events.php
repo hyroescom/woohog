@@ -79,6 +79,9 @@ class APHA_Server_Events {
 
 		// Status change tracking.
 		add_action( 'woocommerce_order_status_changed', array( $this, 'track_order_status_changed' ), 10, 3 );
+
+		// Cart tracking: catches form-posted adds the JS handlers never see.
+		add_action( 'woocommerce_add_to_cart', array( $this, 'track_product_added' ), 10, 6 );
 	}
 
 	/**
@@ -89,6 +92,54 @@ class APHA_Server_Events {
 	 */
 	public function set_attribution( APHA_Attribution $attribution ) {
 		$this->attribution = $attribution;
+	}
+
+	/**
+	 * Track a Product Added event server-side.
+	 *
+	 * The JS handlers only ever see AJAX adds: jQuery's `added_to_cart` fires for
+	 * .ajax_add_to_cart buttons on archives, `wc-blocks_added_to_cart` for the
+	 * block cart. A single product page that posts its form — every variable,
+	 * bundled, composite or optioned product — reloads and fires neither.
+	 *
+	 * @param string $cart_item_key  Cart item key.
+	 * @param int    $product_id     Product ID.
+	 * @param int    $quantity       Quantity added.
+	 * @param int    $variation_id   Variation ID, 0 when not a variation.
+	 * @param array  $variation      Variation attributes.
+	 * @param array  $cart_item_data Extra cart item data.
+	 * @return void
+	 */
+	public function track_product_added( $cart_item_key, $product_id, $quantity, $variation_id = 0, $variation = array(), $cart_item_data = array() ) {
+
+		/*
+		 * Skip the child items of a bundle or composite so a single add is one
+		 * event rather than one per component. Current Product Bundles and
+		 * Composite Products releases route child items through their own
+		 * `woocommerce_bundled_add_to_cart` / `woocommerce_composited_add_to_cart`
+		 * actions and never reach this hook, so this is inert for them — it
+		 * guards against the setups that do add child items the standard way.
+		 */
+		if ( isset( $cart_item_data['bundled_by'] ) || isset( $cart_item_data['composite_parent'] ) ) {
+			return;
+		}
+
+		$distinct_id = $this->identity->get_distinct_id();
+
+		if ( empty( $distinct_id ) ) {
+			return;
+		}
+
+		$product = wc_get_product( $variation_id ? $variation_id : $product_id );
+
+		if ( ! $product ) {
+			return;
+		}
+
+		$properties             = $this->product_data->get_product_properties( $product );
+		$properties['quantity'] = (int) $quantity;
+
+		$this->api->capture( $distinct_id, 'Product Added', $properties );
 	}
 
 	/**
