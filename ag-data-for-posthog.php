@@ -3,7 +3,7 @@
  * Plugin Name: AG Data for PostHog
  * Plugin URI:  https://github.com/alexgodlewski/ag-data-for-posthog
  * Description: PostHog Analytics for WooCommerce — server-side event tracking, marketing attribution engine, identity stitching, and LTV enrichment.
- * Version: 1.6.0
+ * Version: 1.6.1
  * Author: AGStudio.ai
  * Author URI: https://github.com/alexgodlewski
  * Requires at least: 5.8
@@ -22,7 +22,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Plugin version.
  */
-define( 'APHA_VERSION', '1.6.0' );
+define( 'APHA_VERSION', '1.6.1' );
 
 /**
  * Plugin file path.

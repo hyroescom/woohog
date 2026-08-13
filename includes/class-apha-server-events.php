@@ -307,6 +307,9 @@ class APHA_Server_Events {
 	/**
 	 * Track an Order Status Changed event in PostHog.
 	 *
+	 * Also acts as the gateway-agnostic trigger for Order Completed — see the
+	 * inline note below.
+	 *
 	 * @param int    $order_id   WooCommerce order ID.
 	 * @param string $old_status Previous order status slug.
 	 * @param string $new_status New order status slug.
@@ -328,5 +331,20 @@ class APHA_Server_Events {
 		);
 
 		$this->api->capture( $distinct_id, 'Order Status Changed', $properties );
+
+		/*
+		 * Gateways that set the paid status directly — HitPay and most local
+		 * PSPs — never call WC_Order::payment_complete(), so
+		 * woocommerce_payment_complete never fires and the order goes
+		 * untracked. This transition fires for every order regardless of
+		 * gateway; the static guard and the _apha_tracked meta in
+		 * track_order_completed() make the overlapping paths safe.
+		 *
+		 * wc_get_is_paid_statuses() is called here rather than in the
+		 * constructor because this plugin loads before WooCommerce.
+		 */
+		if ( in_array( $new_status, wc_get_is_paid_statuses(), true ) ) {
+			$this->track_order_completed( $order_id );
+		}
 	}
 }
