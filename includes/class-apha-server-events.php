@@ -56,6 +56,13 @@ class APHA_Server_Events {
 	private static $tracked_orders = array();
 
 	/**
+	 * Order IDs seen by woocommerce_new_order, waiting to be checked on shutdown.
+	 *
+	 * @var array
+	 */
+	private $pending_new_orders = array();
+
+	/**
 	 * Constructor.
 	 *
 	 * @param APHA_PostHog_API  $api          PostHog API instance.
@@ -82,6 +89,16 @@ class APHA_Server_Events {
 
 		// Cart tracking: catches form-posted adds the JS handlers never see.
 		add_action( 'woocommerce_add_to_cart', array( $this, 'track_product_added' ), 10, 6 );
+
+		// An order saved straight into a paid status records no status transition —
+		// WC_Order::set_status() only records one once object_read is true — so the
+		// hook above never runs for it. Deferred to shutdown, see queue_new_order().
+		add_action( 'woocommerce_new_order', array( $this, 'queue_new_order' ), 10, 1 );
+
+		// Last resort for a paid order that reached neither hook: the customer is on
+		// the order-received page. Themes can override the classic template and the
+		// block version needs view permission, so this is a net, not a primary path.
+		add_action( 'woocommerce_thankyou', array( $this, 'track_order_if_paid' ), 10, 1 );
 	}
 
 	/**
@@ -140,6 +157,65 @@ class APHA_Server_Events {
 		$properties['quantity'] = (int) $quantity;
 
 		$this->api->capture( $distinct_id, 'Product Added', $properties );
+	}
+
+	/**
+	 * Note a newly created order and check whether it is paid on shutdown.
+	 *
+	 * WC_Abstract_Order::save() persists line items *after* the data store fires
+	 * woocommerce_new_order, so reading the order back here would capture an
+	 * event with no products and a zero total. Waiting until shutdown lets the
+	 * save finish, and avoids a nested save() from inside the outer one.
+	 *
+	 * @param int $order_id WooCommerce order ID.
+	 * @return void
+	 */
+	public function queue_new_order( $order_id ) {
+		if ( empty( $this->pending_new_orders ) ) {
+			add_action( 'shutdown', array( $this, 'flush_pending_new_orders' ) );
+		}
+
+		$this->pending_new_orders[] = $order_id;
+	}
+
+	/**
+	 * Check the orders queued by queue_new_order() once the request is done.
+	 *
+	 * @return void
+	 */
+	public function flush_pending_new_orders() {
+		$order_ids                 = $this->pending_new_orders;
+		$this->pending_new_orders = array();
+
+		foreach ( $order_ids as $order_id ) {
+			$this->track_order_if_paid( $order_id );
+		}
+	}
+
+	/**
+	 * Track an order that is already in a paid status.
+	 *
+	 * Entry point for hooks that carry no status-change context, so the paid
+	 * check happens here rather than on the transition. Deduplication is handled
+	 * by track_order_completed().
+	 *
+	 * @param int $order_id WooCommerce order ID.
+	 * @return void
+	 */
+	public function track_order_if_paid( $order_id ) {
+		$order = wc_get_order( $order_id );
+
+		if ( ! $order ) {
+			return;
+		}
+
+		// Unpaid orders stay untracked: a bank-transfer customer reaches the
+		// order-received page while the order is still on-hold.
+		if ( ! in_array( $order->get_status(), wc_get_is_paid_statuses(), true ) ) {
+			return;
+		}
+
+		$this->track_order_completed( $order_id );
 	}
 
 	/**
